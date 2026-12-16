@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script>
+/* v7.0 試玩版專用：把本頁用到的 localStorage 鍵全部加上前綴，和正式版（nmchef_save_v3 等）完全分開。只存在於試玩版。 */
+(function () {
+  try {
+    var P = 'nmchef_v7preview__', S = Storage.prototype;
+    var g = S.getItem, s = S.setItem, r = S.removeItem;
+    S.getItem = function (k) { return this === window.localStorage ? g.call(this, P + k) : g.call(this, k); };
+    S.setItem = function (k, v) { return this === window.localStorage ? s.call(this, P + k, v) : s.call(this, k, v); };
+    S.removeItem = function (k) { return this === window.localStorage ? r.call(this, P + k) : r.call(this, k); };
+    window.NM_PREVIEW = 'v7.0';
+  } catch (e) {}
+})();
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2a120a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>台式熱炒王</title>
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="assets/bg_street.webp" as="image">
+<link rel="preload" href="assets/logo.webp?v=700" as="image">
+<link rel="preload" href="assets/fonts/nmbrush.woff?v=700" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="css/style.css?v=700">
+</head>
+<body data-theme="lantern">
+<div id="app">
+  <div id="stage"></div>
+
+  <!-- 首頁：一鍵開店 -->
+  <section id="scr-title" class="screen active">
+    <div class="title-bg"></div>
+    <div class="title-top" id="home-info"></div>
+    <div class="logo-wrap">
+      <img class="logo-img" src="assets/logo.webp?v=700" alt="台式熱炒王">
+    </div>
+    <img class="chef" src="assets/chef.webp" alt="">
+    <div class="title-bottom">
+      <button id="btn-start" class="btn-open loading" data-act="play" disabled aria-label="開店"><img src="assets/btn_open.webp?v=700" alt="開店！"></button>
+      <button id="retry-game" class="btn small" hidden>重新載入資源</button>
+      <div id="loadbar"><i></i></div>
+      <div class="prep-row"><button id="plan-menu" class="btn small" data-act="plan">規劃菜單</button><button id="open-book" class="btn small" data-act="book">店務手冊</button></div>
+      <div class="menu-row">
+        <button class="btn small" data-act="shop">升級<span id="badge-s" class="badge dot hidden"></span></button>
+        <button class="btn small" data-act="recipes">食譜<span id="badge-r" class="badge hidden">新</span></button>
+        <button class="btn small" data-act="practice">練習廚房</button>
+        <button class="btn small" data-act="loc">店面</button>
+        <button class="btn small" data-act="missions">任務<span id="badge-m" class="badge hidden">!</span></button>
+        <button class="btn small ghost" data-act="settings">設定</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="scr-play" class="screen"></section>
+  <section id="scr-result" class="screen"></section>
+  <section id="scr-shop" class="screen"></section>
+  <section id="scr-loc" class="screen"></section>
+  <section id="scr-missions" class="screen"></section>
+
+  <div id="modal" class="hidden"></div>
+  <div id="mock" class="hidden"></div>
+  <div id="toast"></div>
+  <dialog id="resource-error" aria-labelledby="resource-title">
+    <h3 id="resource-title">遊戲資源載入失敗</h3>
+    <p>部分素材尚未載入，請確認網路連線。重新載入不會清除存檔。</p>
+    <button id="resource-retry" class="btn gold">重新載入資源</button>
+    <button id="resource-home" class="btn ghost">返回首頁</button>
+  </dialog>
+</div>
+<script src="js/data.js?v=700"></script>
+<script src="js/operations.js?v=700"></script>
+<script src="js/entitlements.js?v=700"></script>
+<script src="js/save-core.js?v=700"></script>
+<script src="js/audio.js?v=700"></script>
+<script src="js/store-config.js?v=700"></script>
+<script src="js/monetization.js?v=700"></script>
+
+<script>
+(function () {
+  function isNativeCap() {
+    try {
+      var C = window.Capacitor;
+      if (!C) return false;
+      if (typeof C.isNativePlatform === 'function') return C.isNativePlatform();
+      var p = C.getPlatform && C.getPlatform();
+      return !!(p && p !== 'web');
+    } catch (e) { return false; }
+  }
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = src; s.onload = res; s.onerror = rej;
+      document.body.appendChild(s);
+    });
+  }
+  var errorBox = document.getElementById('resource-error');
+  var retry = document.getElementById('retry-game');
+  window.nmResourceError = function (again) {
+    var restart = again || function () { location.reload(); };
+    var resume = function () {
+      errorBox.close();
+      retry.hidden = true;
+      restart();
+    };
+    document.getElementById('resource-retry').onclick = resume;
+    document.getElementById('resource-home').onclick = function () { errorBox.close(); };
+    errorBox.onclose = function () {
+      if (window.NMPlay && NMPlay.ready) return;
+      retry.hidden = false;
+      retry.onclick = function () { location.reload(); };
+    };
+    if (!errorBox.open) errorBox.showModal();
+  };
+  function boot() {
+    if (!window.NMGame || !window.Phaser || !window.NMPlay || !NMPlay.keysForCfg) throw Error('遊戲未完成載入');
+    NMGame.bootPlay();
+  }
+  function startPlay() {
+    Promise.resolve().then(function () { return NMStorage.prepare(); }).then(function () { return loadScript('js/meta.js?v=700'); }).then(function () { return loadScript('js/phaser.min.js'); }).then(function () { return loadScript('js/play.js?v=700'); }).then(boot).catch(function (e) { console.warn(e); window.nmResourceError(); });
+  }
+  if (document.readyState === 'complete') startPlay();
+  else window.addEventListener('load', startPlay);
+  if ('serviceWorker' in navigator && !isNativeCap()) {
+    var host = location.hostname;
+    if (location.protocol.indexOf('http') === 0 && host !== 'localhost' && host !== '127.0.0.1') {
+      window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+    }
+  }
+})();
+</script>
+</body>
+</html>
